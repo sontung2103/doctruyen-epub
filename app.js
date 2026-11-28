@@ -12,7 +12,8 @@ const THEMES = {
 };
 const HL = { yellow: '#ffe066', green: '#8ce99a', blue: '#74c0fc', pink: '#faa2c1' };
 
-const DEFAULTS = { theme: 'light', flow: 'paginated', fontSize: 110, fontFamily: '', lineHeight: 1.6, pageWidth: 900, justify: true, twoPage: false };
+const DEFAULTS = { theme: 'light', flow: 'paginated', fontSize: 110, fontFamily: '', lineHeight: 1.6, pageWidth: 900, justify: true, twoPage: false, adFilter: true, adWords: '' };
+const adWords = () => settings.adWords.split('\n');
 const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('settings') || '{}'));
 const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));
 
@@ -188,6 +189,7 @@ async function createRendition(cfi) {
   state.rendition = r;
 
   r.hooks.content.register(contents => {
+    if (settings.adFilter) AdFilter.clean(contents.document, adWords());
     injectCss(contents);
     const doc = contents.document;
     // Vuốt để lật trang
@@ -327,6 +329,7 @@ $('#searchForm').onsubmit = async e => {
       const ch = chapterFor(item.href);
       for (const r of res) {
         if (count >= 300) break;
+        if (settings.adFilter && AdFilter.isAd(r.excerpt.trim(), adWords())) continue;
         count++;
         const div = document.createElement('div'); div.className = 'result';
         const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
@@ -485,6 +488,7 @@ function syncSettingsUI() {
   $('#lineHeight').value = settings.lineHeight; $('#lineHeightVal').textContent = (+settings.lineHeight).toFixed(1);
   $('#pageWidth').value = settings.pageWidth; $('#pageWidthVal').textContent = settings.pageWidth + 'px';
   $('#justify').checked = settings.justify; $('#twoPage').checked = settings.twoPage;
+  $('#adFilter').checked = settings.adFilter; $('#adWords').value = settings.adWords;
 }
 // Áp dụng kiểu chữ vào các chương đang hiển thị rồi giữ nguyên vị trí đọc
 const relayout = debounce(async () => {
@@ -515,12 +519,15 @@ $('#lineHeight').oninput = e => change('lineHeight', +e.target.value);
 $('#pageWidth').oninput = e => change('pageWidth', +e.target.value);
 $('#justify').onchange = e => change('justify', e.target.checked);
 $('#twoPage').onchange = e => change('twoPage', e.target.checked, 'rebuild');
+$('#adFilter').onchange = e => change('adFilter', e.target.checked, 'rebuild');
+$('#adWords').onchange = e => change('adWords', e.target.value, 'rebuild');
 
 /* ---------- Đọc to ---------- */
 function showTtsBar(show) { $('#ttsBar').hidden = !show; $('#ttsBtn').classList.toggle('active', show); }
 function fillVoices() {
   const vs = TTS.getVoices(), sel = $('#ttsVoice');
-  sel.innerHTML = vs.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('') || '<option value="">Không có giọng đọc</option>';
+  sel.innerHTML = '<option value="online">🌐 Giọng trực tuyến (cần mạng)</option>' +
+    vs.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
   sel.value = TTS.voiceURI;
   return vs;
 }
@@ -543,7 +550,7 @@ $('#ttsBtn').onclick = () => {
   const vs = fillVoices();
   if (!warnedVoice && !vs.some(v => /^vi/i.test(v.lang))) {
     warnedVoice = true;
-    toast('Máy chưa có giọng tiếng Việt. Dùng trình duyệt Edge hoặc thêm giọng trong Cài đặt Windows › Thời gian & ngôn ngữ › Giọng nói');
+    toast('Máy chưa có giọng tiếng Việt — đang dùng giọng trực tuyến (cần mạng)');
   }
   $('#ttsRate').value = String(TTS.rate);
   showTtsBar(true);

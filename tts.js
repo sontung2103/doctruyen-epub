@@ -8,7 +8,27 @@ const TTS = (() => {
   let voiceURI = localStorage.getItem('ttsVoice') || '';
   let timerEnd = 0, timerTick = null, stopAtChapterEnd = false;
 
-  const supported = !!synth;
+  const supported = true;
+  // Giọng trực tuyến: phát file âm thanh từ dịch vụ đọc của Google Dịch (cần mạng)
+  const ONLINE = 'online';
+  const audio = new Audio(); audio.preservesPitch = true;
+  const preload = new Audio(); preload.preload = 'auto';
+  const onlineUrl = t => 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' + encodeURIComponent(t);
+  const hasViVoice = () => !!synth && synth.getVoices().some(v => /^vi/i.test(v.lang));
+  const useOnline = () => voiceURI === ONLINE || !synth || (!voiceURI && !hasViVoice()) ||
+    (voiceURI && voiceURI !== ONLINE && !synth.getVoices().some(v => v.voiceURI === voiceURI) && !hasViVoice());
+  // Chia câu dài thành các đoạn ≤ 180 ký tự (giới hạn của dịch vụ)
+  function chunk(text) {
+    const out = []; let rest = text;
+    while (rest.length > 180) {
+      let cut = Math.max(rest.lastIndexOf(',', 180), rest.lastIndexOf(':', 180), rest.lastIndexOf(' ', 180));
+      if (cut < 60) cut = 180;
+      out.push(rest.slice(0, cut + 1).trim()); rest = rest.slice(cut + 1);
+    }
+    if (rest.trim()) out.push(rest.trim());
+    return out;
+  }
+  function cancelAll() { if (synth) synth.cancel(); audio.pause(); }
   const BLOCK = /^(P|DIV|H[1-6]|LI|BLOCKQUOTE|TD|TH|DT|DD|PRE|FIGCAPTION|SECTION|ARTICLE|ASIDE|BODY|TR|TABLE)$/;
   const SENT = /[^.!?…;。！？]+(?:[.!?…;。！？]+["'”’»)\]]*|$)\s*/g;
 
@@ -118,6 +138,7 @@ const TTS = (() => {
     const my = ++token;
     highlight(s.range);
     if (s.cfi) follow(s);
+    if (useOnline()) return speakOnline(s, my);
     const u = new SpeechSynthesisUtterance(s.text);
     const v = pickVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'vi-VN';
@@ -128,6 +149,31 @@ const TTS = (() => {
       idx++; setTimeout(speak, 50);
     };
     synth.speak(u);
+  }
+
+  async function speakOnline(s, my) {
+    const parts = chunk(s.text);
+    try {
+      for (let i = 0; i < parts.length; i++) {
+        if (my !== token) return;
+        audio.src = onlineUrl(parts[i]);
+        audio.playbackRate = rate;
+        // Tải trước đoạn kế tiếp để đọc liền mạch
+        const nx = parts[i + 1] || (sentences[idx + 1] && chunk(sentences[idx + 1].text)[0]);
+        if (nx) preload.src = onlineUrl(nx);
+        await new Promise((res, rej) => {
+          audio.onended = res; audio.onerror = () => rej(new Error('audio'));
+          audio.play().catch(rej);
+        });
+      }
+    } catch (e) {
+      if (my !== token) return;
+      stop();
+      app.toast(navigator.onLine ? 'Không phát được giọng trực tuyến, hãy thử lại sau' : 'Giọng trực tuyến cần có mạng');
+      return;
+    }
+    if (my !== token || !playing || paused) return;
+    idx++; speak();
   }
 
   async function nextSection() {
@@ -146,7 +192,7 @@ const TTS = (() => {
 
   function start(opts = {}) {
     if (!supported) { app.toast('Trình duyệt không hỗ trợ đọc to'); return; }
-    token++; synth.cancel(); clearHighlight();
+    token++; cancelAll(); clearHighlight();
     const r = app.rendition();
     const loc = r.currentLocation();
     const c = opts.contents || contentsFor(loc && loc.start ? loc.start.index : 0);
@@ -158,17 +204,17 @@ const TTS = (() => {
   }
   function stop() {
     playing = false; paused = false; token++;
-    if (synth) synth.cancel();
+    cancelAll();
     clearHighlight();
     setTimer(0);
     app.onState();
   }
-  function pause() { if (!playing) return; paused = true; token++; synth.cancel(); app.onState(); }
+  function pause() { if (!playing) return; paused = true; token++; cancelAll(); app.onState(); }
   function resume() { if (!playing) return; paused = false; app.onState(); speak(); }
   function toggle() { if (!playing) start(); else if (paused) resume(); else pause(); }
   function skip(d) {
     if (!playing) return;
-    token++; synth.cancel();
+    token++; cancelAll();
     idx = Math.max(0, Math.min(sentences.length, idx + d));
     if (!paused) speak();
   }
@@ -198,7 +244,7 @@ const TTS = (() => {
   return {
     supported, init: a => { app = a; }, getVoices, start, stop, toggle, skip, resync,
     setRate, setVoice, setTimer,
-    get rate() { return rate; }, get voiceURI() { return (pickVoice() || {}).voiceURI || ''; },
+    get rate() { return rate; }, get voiceURI() { return useOnline() ? ONLINE : ((pickVoice() || {}).voiceURI || ''); },
     get playing() { return playing; }, get paused() { return paused; },
   };
 })();

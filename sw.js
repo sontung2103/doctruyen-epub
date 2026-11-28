@@ -1,6 +1,6 @@
 // Service worker: cho phép dùng offline
-const VERSION = 'doc-epub-v1';
-const SHELL = ['./', 'index.html', 'styles.css', 'db.js', 'tts.js', 'app.js', 'manifest.webmanifest', 'icon.svg',
+const VERSION = 'doc-epub-v2';
+const SHELL = ['./', 'index.html', 'styles.css', 'db.js', 'adfilter.js','tts.js', 'app.js', 'manifest.webmanifest', 'icon.svg',
   'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
   'https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js'];
 

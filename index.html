@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Đọc EPUB</title>
 <meta name="theme-color" content="#2f5d50">
+<meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
@@ -187,6 +188,10 @@
       <div class="field">
         <label><input type="checkbox" id="twoPage"> Hiện 2 trang khi màn hình rộng</label>
       </div>
+      <div class="field">
+        <label><input type="checkbox" id="adFilter"> Ẩn quảng cáo của nơi làm ebook</label>
+        <textarea id="adWords" rows="3" placeholder="Ẩn thêm dòng có chứa… (mỗi dòng một cụm từ)"></textarea>
+      </div>
     </div>
   </aside>
   <div id="scrim" class="scrim"></div>
@@ -208,6 +213,7 @@
 <div id="toast" class="toast"></div>
 
 <script src="db.js"></script>
+<script src="adfilter.js"></script>
 <script src="tts.js"></script>
 <script src="app.js"></script>
 </body>
