@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Đọc EPUB</title>
+<meta name="theme-color" content="#2f5d50">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"></script>
+</head>
+<body data-theme="light">
+
+<!-- ========== THƯ VIỆN ========== -->
+<section id="library" class="view active">
+  <header class="topbar">
+    <h1>📚 Thư viện</h1>
+    <div class="spacer"></div>
+    <input id="libSearch" type="search" placeholder="Tìm sách…">
+    <select id="libSort" title="Sắp xếp">
+      <option value="recent">Đọc gần đây</option>
+      <option value="added">Mới thêm</option>
+      <option value="title">Tên sách</option>
+      <option value="author">Tác giả</option>
+    </select>
+    <button id="installBtn" class="btn ghost" hidden>⬇ Cài ứng dụng</button>
+    <label class="btn primary">＋ Thêm sách
+      <input id="fileInput" type="file" accept=".epub,application/epub+zip" multiple hidden>
+    </label>
+  </header>
+  <main>
+    <div id="bookGrid" class="grid"></div>
+    <div id="emptyLib" class="empty">
+      <div class="big">📖</div>
+      <p>Chưa có sách nào.</p>
+      <p>Bấm <b>＋ Thêm sách</b> hoặc kéo thả file <b>.epub</b> vào đây.</p>
+      <p class="muted">Sách được lưu ngay trong trình duyệt của bạn, không tải lên máy chủ nào.</p>
+    </div>
+  </main>
+  <div id="dropHint" class="drop-hint">Thả file EPUB để thêm vào thư viện</div>
+</section>
+
+<!-- ========== TRÌNH ĐỌC ========== -->
+<section id="reader" class="view">
+  <header class="topbar reader-top">
+    <button class="icon" id="backBtn" title="Về thư viện">←</button>
+    <div class="titles">
+      <div id="bookTitle" class="book-title"></div>
+      <div id="chapterTitle" class="chapter-title"></div>
+    </div>
+    <button class="icon" data-panel="tocPanel" title="Mục lục">☰</button>
+    <button class="icon" data-panel="searchPanel" title="Tìm trong sách">🔍</button>
+    <button class="icon" data-panel="notesPanel" title="Đánh dấu &amp; ghi chú">🗒</button>
+    <button class="icon" id="bookmarkBtn" title="Đánh dấu trang này">🔖</button>
+    <button class="icon" id="ttsBtn" title="Đọc to">🔊</button>
+    <button class="icon" data-panel="settingsPanel" title="Hiển thị">Aa</button>
+  </header>
+
+  <div class="stage">
+    <button class="nav prev" id="prevBtn" title="Trang trước">‹</button>
+    <div id="viewerWrap"><div id="viewer"></div></div>
+    <button class="nav next" id="nextBtn" title="Trang sau">›</button>
+  </div>
+
+  <footer class="bottombar">
+    <input id="progress" type="range" min="0" max="1000" value="0" disabled>
+    <span id="progressText">Đang chuẩn bị…</span>
+  </footer>
+
+  <!-- Thanh chọn văn bản -->
+  <div id="selectionBar" class="floatbar" hidden>
+    <span>Tô sáng:</span>
+    <button class="swatch" data-color="yellow" style="background:#ffe066"></button>
+    <button class="swatch" data-color="green" style="background:#8ce99a"></button>
+    <button class="swatch" data-color="blue" style="background:#74c0fc"></button>
+    <button class="swatch" data-color="pink" style="background:#faa2c1"></button>
+    <button class="btn small" id="selNote">✎ Ghi chú</button>
+    <button class="btn small" id="selCopy">⧉ Chép</button>
+    <button class="btn small" id="selSpeak">🔊 Đọc từ đây</button>
+    <button class="icon small" id="selClose">✕</button>
+  </div>
+
+  <!-- Thanh đọc to -->
+  <div id="ttsBar" class="floatbar tts" hidden>
+    <button class="icon" id="ttsPrev" title="Câu trước">⏮</button>
+    <button class="icon big" id="ttsPlay" title="Phát / Tạm dừng">⏸</button>
+    <button class="icon" id="ttsNext" title="Câu sau">⏭</button>
+    <label>Tốc độ
+      <select id="ttsRate">
+        <option>0.6</option><option>0.8</option><option>0.9</option><option selected>1</option>
+        <option>1.1</option><option>1.25</option><option>1.5</option><option>1.75</option><option>2</option>
+      </select>
+    </label>
+    <label>Giọng <select id="ttsVoice"></select></label>
+    <label>Hẹn giờ
+      <select id="ttsTimer">
+        <option value="0">Tắt</option><option value="15">15 phút</option><option value="30">30 phút</option>
+        <option value="45">45 phút</option><option value="60">60 phút</option><option value="chapter">Hết chương</option>
+      </select>
+    </label>
+    <span id="ttsTimerLeft" class="muted"></span>
+    <button class="icon" id="ttsStop" title="Dừng đọc">⏹</button>
+  </div>
+
+  <!-- Panels -->
+  <aside id="tocPanel" class="panel left">
+    <div class="panel-head"><h2>Mục lục</h2><button class="icon close">✕</button></div>
+    <div id="tocList" class="panel-body"></div>
+  </aside>
+
+  <aside id="searchPanel" class="panel right">
+    <div class="panel-head"><h2>Tìm trong sách</h2><button class="icon close">✕</button></div>
+    <div class="panel-body">
+      <form id="searchForm" class="row">
+        <input id="searchInput" type="search" placeholder="Nhập từ cần tìm…" required>
+        <button class="btn primary">Tìm</button>
+      </form>
+      <div id="searchStatus" class="muted"></div>
+      <div id="searchResults"></div>
+    </div>
+  </aside>
+
+  <aside id="notesPanel" class="panel right">
+    <div class="panel-head"><h2>Đánh dấu &amp; ghi chú</h2><button class="icon close">✕</button></div>
+    <div class="panel-body">
+      <div class="tabs">
+        <button class="tab active" data-filter="all">Tất cả</button>
+        <button class="tab" data-filter="bookmark">Trang đánh dấu</button>
+        <button class="tab" data-filter="highlight">Tô sáng</button>
+      </div>
+      <div id="notesList"></div>
+      <button id="exportNotes" class="btn ghost full">⬇ Xuất ghi chú (.txt)</button>
+    </div>
+  </aside>
+
+  <aside id="settingsPanel" class="panel right">
+    <div class="panel-head"><h2>Hiển thị</h2><button class="icon close">✕</button></div>
+    <div class="panel-body settings">
+      <div class="field">
+        <label>Chế độ màu</label>
+        <div class="themes">
+          <button data-theme-set="light" class="th light">Sáng</button>
+          <button data-theme-set="sepia" class="th sepia">Sepia</button>
+          <button data-theme-set="dark" class="th dark">Tối</button>
+          <button data-theme-set="black" class="th black">Đen</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Kiểu đọc</label>
+        <div class="seg">
+          <button data-flow="paginated">📖 Lật trang</button>
+          <button data-flow="scrolled">📜 Cuộn dọc</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Cỡ chữ <span id="fontSizeVal"></span></label>
+        <div class="row"><button class="btn small" id="fontDec">A−</button>
+          <input id="fontSize" type="range" min="70" max="220" step="5">
+          <button class="btn small" id="fontInc">A+</button></div>
+      </div>
+      <div class="field">
+        <label>Phông chữ</label>
+        <select id="fontFamily">
+          <option value="">Mặc định của sách</option>
+          <option value="'Noto Serif', Georgia, 'Times New Roman', serif">Có chân (Serif)</option>
+          <option value="'Segoe UI', Roboto, Arial, sans-serif">Không chân (Sans)</option>
+          <option value="'Times New Roman', Times, serif">Times New Roman</option>
+          <option value="Arial, Helvetica, sans-serif">Arial</option>
+          <option value="Tahoma, Verdana, sans-serif">Tahoma</option>
+          <option value="'Courier New', monospace">Courier New</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Giãn dòng <span id="lineHeightVal"></span></label>
+        <input id="lineHeight" type="range" min="1.1" max="2.4" step="0.1">
+      </div>
+      <div class="field">
+        <label>Độ rộng trang <span id="pageWidthVal"></span></label>
+        <input id="pageWidth" type="range" min="500" max="1600" step="50">
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="justify"> Căn đều hai bên</label>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="twoPage"> Hiện 2 trang khi màn hình rộng</label>
+      </div>
+    </div>
+  </aside>
+  <div id="scrim" class="scrim"></div>
+</section>
+
+<!-- Hộp thoại ghi chú -->
+<dialog id="noteDialog">
+  <form method="dialog">
+    <h3>Ghi chú</h3>
+    <blockquote id="noteQuote"></blockquote>
+    <textarea id="noteText" rows="5" placeholder="Viết ghi chú của bạn…"></textarea>
+    <div class="row end">
+      <button value="cancel" class="btn ghost">Hủy</button>
+      <button value="ok" class="btn primary">Lưu</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast"></div>
+
+<script src="db.js"></script>
+<script src="tts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

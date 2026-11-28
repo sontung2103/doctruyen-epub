@@ -1,0 +1,17 @@
+{
+  "name": "Đọc EPUB",
+  "short_name": "Đọc EPUB",
+  "description": "Ứng dụng đọc sách EPUB: thư viện, tô sáng, ghi chú, đọc to tiếng Việt",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f5f1",
+  "theme_color": "#2f5d50",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "file_handlers": [
+    { "action": "./", "accept": { "application/epub+zip": [".epub"] } }
+  ]
+}
