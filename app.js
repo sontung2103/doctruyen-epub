@@ -536,6 +536,11 @@ TTS.init({
   book: () => state.book,
   flow: () => settings.flow,
   toast,
+  meta: () => ({
+    title: state.rec && state.rec.title,
+    chapter: $('#chapterTitle').textContent,
+    cover: state.rec && state.rec.cover ? (coverUrls.get(state.rec.id) || (coverUrls.set(state.rec.id, URL.createObjectURL(state.rec.cover)), coverUrls.get(state.rec.id))) : null,
+  }),
   onState: () => { $('#ttsPlay').textContent = TTS.playing && !TTS.paused ? '⏸' : '▶'; },
   onTimer: ms => {
     $('#ttsTimerLeft').textContent = ms > 0 ? `còn ${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}` : '';

@@ -11,12 +11,96 @@ const TTS = (() => {
   const supported = true;
   // Giọng trực tuyến: phát file âm thanh từ dịch vụ đọc của Google Dịch (cần mạng)
   const ONLINE = 'online';
-  const audio = new Audio(); audio.preservesPitch = true;
-  const preload = new Audio(); preload.preload = 'auto';
+  const PREFETCH = 5;            // số câu tải trước
+  const pool = new Map();        // url -> Audio đã tải trước
+  let current = null;            // Audio đang phát
+  let onlineDown = false;        // giọng trực tuyến đang lỗi → tạm dùng giọng trên máy
+  let waitingNet = false;        // đang chờ có mạng lại để đọc tiếp
   const onlineUrl = t => 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' + encodeURIComponent(t);
   const hasViVoice = () => !!synth && synth.getVoices().some(v => /^vi/i.test(v.lang));
-  const useOnline = () => voiceURI === ONLINE || !synth || (!voiceURI && !hasViVoice()) ||
+  const wantOnline = () => voiceURI === ONLINE || !synth || (!voiceURI && !hasViVoice()) ||
     (voiceURI && voiceURI !== ONLINE && !synth.getVoices().some(v => v.voiceURI === voiceURI) && !hasViVoice());
+  const useOnline = () => wantOnline() && !(onlineDown && hasViVoice());
+
+  function getAudio(url, fresh) {
+    let a = pool.get(url);
+    if (!a || fresh) { a = new Audio(); a.preload = 'auto'; a.src = url; pool.set(url, a); }
+    return a;
+  }
+  // Tải trước vài câu phía sau, bỏ các câu đã qua
+  function prefetch() {
+    const want = new Set();
+    for (let j = idx; j < Math.min(sentences.length, idx + PREFETCH); j++) chunk(sentences[j].text).forEach(p => want.add(onlineUrl(p)));
+    want.forEach(u => getAudio(u));
+    for (const [u, a] of pool) if (!want.has(u) && a !== current) { a.removeAttribute('src'); pool.delete(u); }
+  }
+  // Phát một đoạn, tự thử lại tối đa 3 lần khi lỗi mạng
+  async function playUrl(url, my) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (my !== token) return 'cancel';
+      const a = getAudio(url, attempt > 0);
+      current = a; a.playbackRate = rate; a.preservesPitch = true;
+      try { a.currentTime = 0; } catch {}
+      const r = await new Promise(res => {
+        let dog;
+        // Không có tiến triển trong 8 giây (mạng treo) → coi như lỗi
+        const kick = () => { clearTimeout(dog); dog = setTimeout(() => { if (my === token) { a.pause(); done('fail'); } }, 8000); };
+        const done = v => { clearTimeout(dog); a.ontimeupdate = a.onended = a.onerror = null; res(v); };
+        a.ontimeupdate = kick; kick();
+        a.onended = () => done('ok'); a.onerror = () => done('fail');
+        a.play().catch(err => done(err && err.name === 'NotAllowedError' ? 'blocked' : 'fail'));
+      });
+      if (r === 'ok' || r === 'blocked') return r;
+      if (my !== token) return 'cancel';
+      await new Promise(res => setTimeout(res, 800 * (attempt + 1)));
+    }
+    return 'fail';
+  }
+
+  // Âm thanh im lặng chạy nền để điện thoại không ngắt khi tắt màn hình
+  let keep = null;
+  function silentUrl() {
+    const n = 8000, b = new ArrayBuffer(44 + n), v = new DataView(b);
+    const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    w(36, 'data'); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  }
+  function keepAlive(on) {
+    if (on) {
+      if (!keep) { keep = new Audio(silentUrl()); keep.loop = true; keep.volume = 0.01; }
+      keep.play().catch(() => {});
+    } else if (keep) keep.pause();
+  }
+
+  // Nút điều khiển trên màn hình khóa / thanh thông báo
+  function media() {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const m = (app.meta && app.meta()) || {};
+    try {
+      ms.metadata = playing ? new MediaMetadata({
+        title: m.chapter || m.title || 'Đọc EPUB', artist: m.title || '', album: 'Đọc EPUB',
+        artwork: m.cover ? [{ src: m.cover, sizes: '512x512' }] : [{ src: 'icon.svg', sizes: '512x512', type: 'image/svg+xml' }],
+      }) : null;
+      ms.playbackState = playing ? (paused ? 'paused' : 'playing') : 'none';
+    } catch {}
+  }
+  function setupMedia() {
+    if (!('mediaSession' in navigator)) return;
+    const h = (n, f) => { try { navigator.mediaSession.setActionHandler(n, f); } catch {} };
+    h('play', () => { waitingNet = false; playing ? resume() : start(); });
+    h('pause', () => { waitingNet = false; pause(); });
+    h('stop', () => stop());
+    h('nexttrack', () => skip(1));
+    h('previoustrack', () => skip(-1));
+    h('seekforward', () => skip(3));
+    h('seekbackward', () => skip(-3));
+  }
+  function notify() { app.onState(); media(); }
   // Chia câu dài thành các đoạn ≤ 180 ký tự (giới hạn của dịch vụ)
   function chunk(text) {
     const out = []; let rest = text;
@@ -28,7 +112,7 @@ const TTS = (() => {
     if (rest.trim()) out.push(rest.trim());
     return out;
   }
-  function cancelAll() { if (synth) synth.cancel(); audio.pause(); }
+  function cancelAll() { if (synth) synth.cancel(); if (current) current.pause(); }
   const BLOCK = /^(P|DIV|H[1-6]|LI|BLOCKQUOTE|TD|TH|DT|DD|PRE|FIGCAPTION|SECTION|ARTICLE|ASIDE|BODY|TR|TABLE)$/;
   const SENT = /[^.!?…;。！？]+(?:[.!?…;。！？]+["'”’»)\]]*|$)\s*/g;
 
@@ -152,28 +236,31 @@ const TTS = (() => {
   }
 
   async function speakOnline(s, my) {
-    const parts = chunk(s.text);
-    try {
-      for (let i = 0; i < parts.length; i++) {
-        if (my !== token) return;
-        audio.src = onlineUrl(parts[i]);
-        audio.playbackRate = rate;
-        // Tải trước đoạn kế tiếp để đọc liền mạch
-        const nx = parts[i + 1] || (sentences[idx + 1] && chunk(sentences[idx + 1].text)[0]);
-        if (nx) preload.src = onlineUrl(nx);
-        await new Promise((res, rej) => {
-          audio.onended = res; audio.onerror = () => rej(new Error('audio'));
-          audio.play().catch(rej);
-        });
-      }
-    } catch (e) {
-      if (my !== token) return;
-      stop();
-      app.toast(navigator.onLine ? 'Không phát được giọng trực tuyến, hãy thử lại sau' : 'Giọng trực tuyến cần có mạng');
-      return;
+    prefetch();
+    for (const p of chunk(s.text)) {
+      const r = await playUrl(onlineUrl(p), my);
+      if (r === 'cancel') return;
+      if (r === 'blocked') { pause(); app.toast('Bấm ▶ để tiếp tục đọc'); return; }
+      if (r === 'fail') return onlineFailed(my);
     }
     if (my !== token || !playing || paused) return;
     idx++; speak();
+  }
+  function onlineFailed(my) {
+    if (my !== token) return;
+    if (hasViVoice()) {
+      onlineDown = true;
+      app.toast('Mạng chập chờn — tạm chuyển sang giọng trên máy');
+      speak(); return;
+    }
+    pause(); waitingNet = true;
+    app.toast('Mất kết nối — sẽ tự đọc tiếp khi có mạng');
+    const again = () => {
+      window.removeEventListener('online', again); clearInterval(poll);
+      if (waitingNet && playing && paused) { waitingNet = false; resume(); }
+    };
+    window.addEventListener('online', again);
+    const poll = setInterval(() => { if (!waitingNet) clearInterval(poll); else if (navigator.onLine) again(); }, 15000);
   }
 
   async function nextSection() {
@@ -187,6 +274,8 @@ const TTS = (() => {
     if (my !== token || !playing) return;
     load(contentsFor(next.index));
     idx = 0;
+    onlineDown = false; // sang chương mới thì thử lại giọng trực tuyến
+    setTimeout(media, 500);
     speak();
   }
 
@@ -198,20 +287,20 @@ const TTS = (() => {
     const c = opts.contents || contentsFor(loc && loc.start ? loc.start.index : 0);
     load(c);
     idx = findIndex(opts.cfi || (loc && loc.start && loc.start.cfi));
-    playing = true; paused = false;
-    app.onState();
+    playing = true; paused = false; onlineDown = false; waitingNet = false;
+    keepAlive(true); notify();
     speak();
   }
   function stop() {
-    playing = false; paused = false; token++;
-    cancelAll();
+    playing = false; paused = false; waitingNet = false; token++;
+    cancelAll(); keepAlive(false);
     clearHighlight();
     setTimer(0);
-    app.onState();
+    notify();
   }
-  function pause() { if (!playing) return; paused = true; token++; cancelAll(); app.onState(); }
-  function resume() { if (!playing) return; paused = false; app.onState(); speak(); }
-  function toggle() { if (!playing) start(); else if (paused) resume(); else pause(); }
+  function pause() { if (!playing) return; paused = true; token++; cancelAll(); keepAlive(false); notify(); }
+  function resume() { if (!playing) return; paused = false; keepAlive(true); notify(); speak(); }
+  function toggle() { waitingNet = false; if (!playing) start(); else if (paused) resume(); else pause(); }
   function skip(d) {
     if (!playing) return;
     token++; cancelAll();
@@ -242,7 +331,7 @@ const TTS = (() => {
   }
 
   return {
-    supported, init: a => { app = a; }, getVoices, start, stop, toggle, skip, resync,
+    supported, init: a => { app = a; setupMedia(); }, getVoices, start, stop, toggle, skip, resync,
     setRate, setVoice, setTimer,
     get rate() { return rate; }, get voiceURI() { return useOnline() ? ONLINE : ((pickVoice() || {}).voiceURI || ''); },
     get playing() { return playing; }, get paused() { return paused; },
