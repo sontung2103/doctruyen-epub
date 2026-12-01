@@ -220,19 +220,43 @@ const TTS = (() => {
     try { s.cfi = s.cfi || contents.cfiFromRange(s.range); } catch {}
     lastCfi = s.cfi;
     const my = ++token;
-    highlight(s.range);
-    if (s.cfi) follow(s);
+    try { highlight(s.range); } catch {}
+    try { if (s.cfi) follow(s); } catch {}
     if (useOnline()) return speakOnline(s, my);
-    const u = new SpeechSynthesisUtterance(s.text);
+    speakLocal(chunk(s.text), 0, my);
+  }
+
+  // Đọc bằng giọng trên máy. Chống các lỗi khiến trình duyệt "im lặng":
+  //  - giữ tham chiếu utterance (tránh bị thu gom bộ nhớ → không bao giờ báo onend)
+  //  - chia câu dài (Chrome tự ngắt sau ~15 giây)
+  //  - canh giờ: quá lâu không báo xong thì tự đọc tiếp
+  let utter = null, localDog = null;
+  function speakLocal(parts, k, my) {
+    clearTimeout(localDog);
+    if (my !== token || !playing || paused) return;
+    if (k >= parts.length) { idx++; return speak(); }
+    const u = new SpeechSynthesisUtterance(parts[k]);
+    utter = u;
     const v = pickVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'vi-VN';
     u.rate = rate;
-    u.onend = () => { if (my !== token || !playing || paused) return; idx++; speak(); };
-    u.onerror = e => {
-      if (my !== token || e.error === 'interrupted' || e.error === 'canceled') return;
-      idx++; setTimeout(speak, 50);
+    let finished = false;
+    const next = () => { if (finished) return; finished = true; clearTimeout(localDog); if (my === token) setTimeout(() => speakLocal(parts, k + 1, my), 30); };
+    u.onend = next;
+    u.onerror = e => { if (e.error === 'interrupted' || e.error === 'canceled') { if (my === token && playing && !paused) next(); return; } next(); };
+    // Thời gian tối đa hợp lý cho đoạn này; quá thời gian mà máy không còn nói → đi tiếp
+    const limit = (parts[k].length * 120 / rate) + 6000;
+    let extra = 0;
+    const watch = () => {
+      localDog = setTimeout(() => {
+        if (finished || my !== token) return;
+        if (synth.speaking && !synth.paused && extra++ < 2) return watch(); // có thể vẫn đang nói, chờ thêm chút
+        synth.cancel(); next();
+      }, limit);
     };
+    if (synth.paused) synth.resume();
     synth.speak(u);
+    watch();
   }
 
   async function speakOnline(s, my) {
@@ -270,9 +294,17 @@ const TTS = (() => {
     while (next && next.linear === false) next = book.spine.get(next.index + 1);
     if (!next) { stop(); app.toast('Đã đọc hết sách'); return; }
     const my = ++token;
-    await app.rendition().display(next.href);
+    try { await app.rendition().display(next.href); } catch (e) { console.warn(e); }
     if (my !== token || !playing) return;
-    load(contentsFor(next.index));
+    let c = contentsFor(next.index);
+    // Chương mới chưa dựng xong → chờ thêm một chút
+    for (let t = 0; t < 20 && (!c || c.sectionIndex !== next.index); t++) {
+      await new Promise(r => setTimeout(r, 150));
+      if (my !== token || !playing) return;
+      c = contentsFor(next.index);
+    }
+    if (!c || c.sectionIndex !== next.index) { sectionIndex = next.index; sentences = []; idx = 0; return speak(); }
+    load(c);
     idx = 0;
     onlineDown = false; // sang chương mới thì thử lại giọng trực tuyến
     setTimeout(media, 500);
