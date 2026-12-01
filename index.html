@@ -66,10 +66,6 @@
     <button class="nav next" id="nextBtn" title="Trang sau">›</button>
   </div>
 
-  <footer class="bottombar">
-    <input id="progress" type="range" min="0" max="1000" value="0" disabled>
-    <span id="progressText">Đang chuẩn bị…</span>
-  </footer>
 
   <!-- Thanh chọn văn bản -->
   <div id="selectionBar" class="floatbar" hidden>
@@ -109,6 +105,10 @@
   <!-- Panels -->
   <aside id="tocPanel" class="panel left">
     <div class="panel-head"><h2>Mục lục</h2><button class="icon close">✕</button></div>
+    <div class="toc-progress">
+      <div id="progressText" class="muted">Đang chuẩn bị…</div>
+      <input id="progress" type="range" min="0" max="1000" value="0" disabled>
+    </div>
     <div id="tocList" class="panel-body"></div>
   </aside>
 

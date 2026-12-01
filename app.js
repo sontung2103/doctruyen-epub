@@ -284,6 +284,7 @@ $('#backBtn').onclick = () => { if (state.rec) DB.putBook(state.rec); closeBook(
 $('#progress').onchange = e => {
   const cfi = state.book.locations.cfiFromPercentage(e.target.value / 1000);
   if (cfi) state.rendition.display(cfi);
+  closePanels();
 };
 
 /* ---------- Panels ---------- */

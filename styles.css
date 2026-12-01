@@ -73,10 +73,12 @@ body.dragging .drop-hint{display:flex}
 .nav:hover{opacity:1;background:color-mix(in srgb,var(--fg) 5%,transparent)}
 body.flow-scrolled .nav{display:none}
 .bottombar{display:flex;align-items:center;gap:12px;padding:6px 16px 10px;border-top:1px solid var(--line);font-size:.85rem;color:var(--muted)}
-#progressText{min-width:120px;text-align:right}
+.toc-progress{padding:12px 18px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.toc-progress input{width:100%}
+.stage{padding-bottom:env(safe-area-inset-bottom)}
 
 /* Floating bars */
-.floatbar{position:fixed;left:50%;transform:translateX(-50%);bottom:64px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:16px;padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;z-index:30;max-width:calc(100vw - 20px)}
+.floatbar{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:16px;padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;z-index:30;max-width:calc(100vw - 20px)}
 .floatbar[hidden]{display:none}
 .floatbar label{display:flex;gap:4px;align-items:center;font-size:.85rem}
 .swatch{width:24px;height:24px;border-radius:50%;border:2px solid var(--card);outline:1px solid var(--line);cursor:pointer}
@@ -137,5 +139,5 @@ dialog textarea{width:100%;margin-bottom:12px;resize:vertical}
   .topbar h1{font-size:1.1rem}
   .nav{width:28px;font-size:1.5rem}
   .grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:14px}
-  .floatbar{bottom:56px}
+  .floatbar{bottom:12px}
 }
