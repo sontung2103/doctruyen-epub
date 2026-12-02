@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thử giọng AI ngoại tuyến</title>
+<link rel="icon" href="icon.svg">
+<style>
+  body{font-family:"Segoe UI",Roboto,Arial,sans-serif;max-width:680px;margin:0 auto;padding:16px;background:#f6f5f1;color:#1f2421;line-height:1.5}
+  h1{font-size:1.3rem;margin:.2em 0}
+  .card{background:#fff;border:1px solid #e2e0da;border-radius:12px;padding:14px;margin:12px 0}
+  .voice{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee}
+  .voice:last-child{border:0}
+  .voice label{flex:1}
+  .voice small{color:#6b726e}
+  button{font:inherit;border:1px solid #2f5d50;background:#2f5d50;color:#fff;border-radius:999px;padding:8px 16px;cursor:pointer}
+  button.ghost{background:#fff;color:#2f5d50}
+  button:disabled{opacity:.5}
+  textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid #ccc}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  progress{width:100%;height:10px}
+  #log{font-size:.88rem;color:#444;white-space:pre-wrap}
+  .ok{color:#2b8a3e}.bad{color:#c92a2a}
+  mark{background:#ffe066}
+</style>
+</head>
+<body>
+<h1>🤖 Thử giọng đọc AI ngoại tuyến</h1>
+<p>Chọn một giọng, bấm <b>Tải</b> (chỉ cần mạng lần này), rồi bấm <b>Đọc thử</b>. Sau khi tải xong, bạn có thể <b>tắt mạng</b> để kiểm tra.</p>
+
+<div class="card" id="voices"></div>
+
+<div class="card">
+  <div id="dlText" class="muted"></div>
+  <progress id="dl" value="0" max="1" hidden></progress>
+  <textarea id="text" rows="6">Vương Cơ Huyền ngẩng đầu nhìn bầu trời xám xịt. Đây là một thế giới hoang tàn, nền văn minh nhân loại thoi thóp sau thảm họa. "Không ngờ, bần đạo cũng có ngày hôm nay." Hắn khẽ thở dài, rồi bước về phía thành phố đổ nát.</textarea>
+  <div class="row">
+    <button id="play">▶ Đọc thử</button>
+    <button id="stop" class="ghost">⏹ Dừng</button>
+    <label>Tốc độ <select id="speed"><option>0.8</option><option selected>1</option><option>1.2</option><option>1.5</option></select></label>
+  </div>
+  <p id="now"></p>
+</div>
+
+<div class="card"><b>Kết quả đo trên máy này</b><div id="log"></div></div>
+
+<p><a href="./">← Về ứng dụng Đọc EPUB</a></p>
+
+<script src="piper.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+let voice = Piper.VOICES[localStorage.getItem('piperVoice')] ? localStorage.getItem('piperVoice') : 'vais1000-medium';
+const log = (m, cls) => { const d = document.createElement('div'); d.textContent = m; if (cls) d.className = cls; $('#log').prepend(d); };
+
+async function renderVoices() {
+  const box = $('#voices'); box.innerHTML = '';
+  for (const [id, v] of Object.entries(Piper.VOICES)) {
+    const has = await Piper.isDownloaded(id);
+    const row = document.createElement('div'); row.className = 'voice';
+    row.innerHTML = `<input type="radio" name="v" id="v-${id}" ${id === voice ? 'checked' : ''}>
+      <label for="v-${id}">${v.name}<br><small>${v.mb} MB · ${has ? '✅ đã tải' : 'chưa tải'}</small></label>
+      ${has ? '<button class="ghost del">Xóa</button>' : '<button class="get">Tải</button>'}`;
+    row.querySelector('input').onchange = () => { voice = id; localStorage.setItem('piperVoice', id); };
+    const g = row.querySelector('.get'); if (g) g.onclick = () => get(id);
+    const d = row.querySelector('.del'); if (d) d.onclick = async () => { await Piper.remove(id); renderVoices(); };
+    box.appendChild(row);
+  }
+}
+async function get(id) {
+  $('#dl').hidden = false;
+  const t0 = performance.now();
+  try {
+    await Piper.load(id, (got, total) => {
+      $('#dl').value = total ? got / total : 0;
+      $('#dlText').textContent = `Đang tải ${Piper.VOICES[id].name}: ${(got / 1048576).toFixed(1)}${total ? ' / ' + (total / 1048576).toFixed(0) : ''} MB`;
+    });
+    $('#dlText').textContent = 'Đã tải xong và lưu vào máy.';
+    log(`Tải + nạp ${Piper.VOICES[id].name}: ${((performance.now() - t0) / 1000).toFixed(1)} giây`, 'ok');
+    voice = id; localStorage.setItem('piperVoice', id);
+  } catch (e) { $('#dlText').textContent = 'Lỗi: ' + e.message; log('Lỗi tải: ' + e.message, 'bad'); }
+  $('#dl').hidden = true;
+  renderVoices();
+}
+
+// Đọc từng câu: vừa phát câu hiện tại vừa tạo trước câu sau
+let ctx, playToken = 0, srcNode = null;
+function sentences(t) { return (t.match(/[^.!?…]+[.!?…]*["”']?\s*/g) || []).map(s => s.trim()).filter(s => /[\p{L}\p{N}]/u.test(s)); }
+function playSamples(samples, rate) {
+  return new Promise(res => {
+    const buf = ctx.createBuffer(1, samples.length, rate); buf.copyToChannel(samples, 0);
+    srcNode = ctx.createBufferSource(); srcNode.buffer = buf; srcNode.connect(ctx.destination);
+    srcNode.onended = res; srcNode.start();
+  });
+}
+$('#play').onclick = async () => {
+  if (!(await Piper.isDownloaded(voice))) { alert('Hãy bấm "Tải" cho giọng đã chọn trước.'); return; }
+  ctx = ctx || new AudioContext(); await ctx.resume();
+  const my = ++playToken, speed = +$('#speed').value, list = sentences($('#text').value);
+  $('#play').disabled = true;
+  const t0 = performance.now();
+  await Piper.load(voice);
+  await Piper.prepare(voice, list);
+  const synth = async s => { const a = performance.now(); const r = await Piper.synth(voice, s, speed); r.gen = performance.now() - a; return r; };
+  let next = synth(list[0]), totalGen = 0, totalAudio = 0, first = true;
+  for (let i = 0; i < list.length; i++) {
+    const r = await next;
+    if (my !== playToken) break;
+    if (first) { log(`Chờ câu đầu tiên: ${((performance.now() - t0) / 1000).toFixed(1)} giây`); first = false; }
+    totalGen += r.gen; totalAudio += r.samples.length / r.sampleRate;
+    if (i + 1 < list.length) next = synth(list[i + 1]);
+    $('#now').innerHTML = '🔊 <mark>' + list[i].replace(/</g, '&lt;') + '</mark>';
+    await playSamples(r.samples, r.sampleRate);
+  }
+  if (my === playToken && totalAudio) {
+    const f = totalAudio / (totalGen / 1000);
+    log(`${Piper.VOICES[voice].name}: tạo ${totalAudio.toFixed(1)} giây âm thanh mất ${(totalGen / 1000).toFixed(1)} giây → nhanh gấp ${f.toFixed(1)} lần thời gian thực ${f >= 1.3 ? '✅ đủ để đọc liền mạch' : '⚠️ có thể bị ngắt quãng giữa các câu'}`, f >= 1.3 ? 'ok' : 'bad');
+  }
+  $('#now').textContent = ''; $('#play').disabled = false;
+};
+$('#stop').onclick = () => { playToken++; try { srcNode && srcNode.stop(); } catch {} $('#play').disabled = false; $('#now').textContent = ''; };
+
+log(`Trình duyệt: ${navigator.userAgent.match(/(Chrome|Firefox|Safari|Edg|HuaweiBrowser|SamsungBrowser)\/[\d.]+/g)?.join(' ') || navigator.userAgent} · ${navigator.hardwareConcurrency || '?'} nhân CPU`);
+if (!navigator.storage || !navigator.storage.getDirectory) log('⚠️ Trình duyệt này không hỗ trợ lưu giọng vào máy (OPFS)', 'bad');
+renderVoices();
+</script>
+</body>
+</html>
